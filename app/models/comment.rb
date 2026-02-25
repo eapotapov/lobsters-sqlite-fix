@@ -598,6 +598,10 @@ class Comment < ApplicationRecord
   def self.story_threads(story)
     return Comment.none unless story.id # unsaved Stories have no comments
 
+    story_ids = [story.id]
+    story_ids += Story.where(merged_story_id: story.id).pluck(:id)
+    story_ids_sql = story_ids.join(",")
+
     inner_join = <<~SQL
       inner join (
         with recursive confidence as (
@@ -605,8 +609,7 @@ class Comment < ApplicationRecord
             c.id,
             cast(confidence_order as blob) as confidence_order_path
             from comments c
-            join stories on stories.id = c.story_id
-            where (stories.id = #{story.id} or stories.merged_story_id = #{story.id}) and parent_comment_id is null
+            where c.story_id IN (#{story_ids_sql}) and parent_comment_id is null
           union all
           select
             c.id,
@@ -618,6 +621,6 @@ class Comment < ApplicationRecord
       on comments.id = confidence.id
     SQL
 
-    Comment.joins(inner_join).order("confidence.confidence_order_path")
+    Comment.joins(inner_join).where(story_id: story_ids).order("confidence.confidence_order_path")
   end
 end
